@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 
+	_ "embed"
+
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
 	"github.com/okunix/winstonwolf/env"
@@ -19,6 +21,9 @@ import (
 )
 
 // Draft
+
+//go:embed SYSTEM.md
+var systemPrompt string
 
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == "error" {
@@ -72,7 +77,9 @@ func repl(
 		return scanner.Text(), nil
 	}
 
-	history := []openai.ChatCompletionMessageParamUnion{}
+	history := []openai.ChatCompletionMessageParamUnion{
+		openai.SystemMessage(systemPrompt),
+	}
 	for {
 		select {
 		case <-ctx.Done():
