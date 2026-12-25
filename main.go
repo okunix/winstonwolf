@@ -16,7 +16,6 @@ import (
 	"github.com/okunix/winstonwolf/env"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
-	"github.com/openai/openai-go/v4/responses"
 )
 
 // Draft
@@ -72,6 +71,8 @@ func repl(
 		}
 		return scanner.Text(), nil
 	}
+
+	history := []openai.ChatCompletionMessageParamUnion{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -94,15 +95,31 @@ func repl(
 			continue
 		}
 
-		resp, err := client.Responses.New(ctx, responses.ResponseNewParams{
-			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(line)},
-			Model: env.GetString("LLM_MODEL", "gemma4:e2b"),
+		history = append(history, openai.UserMessage(line))
+
+		stream := client.Chat.Completions.NewStreaming(ctx, openai.ChatCompletionNewParams{
+			Messages: history,
+			Model:    env.GetString("LLM_MODEL", "gemma4:e2b"),
 		})
 		if err != nil {
 			logger.Error("failed to chat with model", "error", err)
 			continue
 		}
-		fmt.Println(resp.OutputText())
+		defer stream.Close()
+		response := ""
+		for stream.Next() {
+			event := stream.Current()
+			response += event.Choices[0].Delta.Content
+			fmt.Print(event.Choices[0].Delta.Content)
+		}
+		fmt.Println()
+
+		if err := stream.Err(); err != nil {
+			logger.Error("model response streaming failed", "error", err)
+			continue
+		}
+
+		history = append(history, openai.AssistantMessage(response))
 	}
 }
 
