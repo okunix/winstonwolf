@@ -13,24 +13,13 @@ import (
 
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
+	"github.com/okunix/winstonwolf/env"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
 )
 
-func main() {
-	logger := slog.New(tint.NewTextHandler(os.Stdout, &tint.Options{
-		ReplaceAttr: replaceAttr,
-		NoColor:     !isatty.IsTerminal(os.Stdout.Fd()),
-	}))
-
-	ctx, cancel := signal.NotifyContext(
-		context.Background(),
-		syscall.SIGINT,
-		syscall.SIGHUP,
-		syscall.SIGTERM,
-	)
-	defer cancel()
-	go repl(ctx, logger)
-	<-ctx.Done()
-}
+// Draft
 
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == "error" {
@@ -43,10 +32,42 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
-func repl(ctx context.Context, logger *slog.Logger) error {
+func main() {
+	logger := slog.New(tint.NewTextHandler(os.Stderr, &tint.Options{
+		ReplaceAttr: replaceAttr,
+		NoColor:     !isatty.IsTerminal(os.Stdout.Fd()),
+	}))
+
+	opts := make([]option.RequestOption, 0)
+	if value := env.GetString("OPENAI_BASE_URL", ""); value != "" {
+		opts = append(opts, option.WithBaseURL(value))
+	}
+	if value := env.GetString("OPENAI_API_KEY", ""); value != "" {
+		opts = append(opts, option.WithAPIKey(value))
+	}
+	client := openai.NewClient(opts...)
+
+	ctx, cancel := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT,
+		syscall.SIGHUP,
+		syscall.SIGTERM,
+	)
+	defer cancel()
+	go repl(ctx, cancel, client, logger)
+	<-ctx.Done()
+}
+
+func repl(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	client openai.Client,
+	logger *slog.Logger,
+) error {
 	scanner := bufio.NewScanner(os.Stdin)
 	getUserInput := func() (string, error) {
 		if !scanner.Scan() {
+			cancel()
 			return "", scanner.Err()
 		}
 		return scanner.Text(), nil
@@ -56,22 +77,32 @@ func repl(ctx context.Context, logger *slog.Logger) error {
 		case <-ctx.Done():
 			return nil
 		default:
-			fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
-			line, err := getUserInput()
-			if strings.HasPrefix(line, "\\") {
-				args := strings.Split(line, " ")
-				if err := processCommand(args...); err != nil {
-					logger.Error("error processing command", "error", err)
-					continue
-				}
-				continue
-			}
-			if err != nil {
-				logger.Error("error reading user input", "error", err)
-				continue
-			}
-			logger.Info("output", "echo", line)
 		}
+
+		fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
+		line, err := getUserInput()
+		if strings.HasPrefix(line, "/") {
+			args := strings.Split(line, " ")
+			if err := processCommand(args...); err != nil {
+				logger.Error("error processing command", "error", err)
+				continue
+			}
+			continue
+		}
+		if err != nil {
+			logger.Error("error reading user input", "error", err)
+			continue
+		}
+
+		resp, err := client.Responses.New(ctx, responses.ResponseNewParams{
+			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(line)},
+			Model: env.GetString("LLM_MODEL", "gemma4:e2b"),
+		})
+		if err != nil {
+			logger.Error("failed to chat with model", "error", err)
+			continue
+		}
+		fmt.Println(resp.OutputText())
 	}
 }
 
@@ -82,12 +113,12 @@ func processCommand(args ...string) error {
 	cmd := args[0]
 	args = args[1:]
 	switch cmd {
-	case "\\quit":
+	case "/quit":
 		fallthrough
-	case "\\q":
+	case "/q":
 		os.Exit(0)
 		return nil
-	case "\\help":
+	case "/help":
 		fmt.Printf("help page: blah blah..\n")
 	}
 	return nil
