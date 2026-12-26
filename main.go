@@ -3,12 +3,10 @@ package main
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	_ "embed"
@@ -89,14 +87,6 @@ func repl(
 
 		fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
 		line, err := getUserInput()
-		if strings.HasPrefix(line, "/") {
-			args := strings.Split(line, " ")
-			if err := processCommand(args...); err != nil {
-				logger.Error("error processing command", "error", err)
-				continue
-			}
-			continue
-		}
 		if err != nil {
 			logger.Error("error reading user input", "error", err)
 			continue
@@ -128,22 +118,4 @@ func repl(
 
 		history = append(history, openai.AssistantMessage(response))
 	}
-}
-
-func processCommand(args ...string) error {
-	if len(args) == 0 {
-		return errors.New("empty command provided")
-	}
-	cmd := args[0]
-	args = args[1:]
-	switch cmd {
-	case "/quit":
-		fallthrough
-	case "/q":
-		os.Exit(0)
-		return nil
-	case "/help":
-		fmt.Printf("help page: blah blah..\n")
-	}
-	return nil
 }
