@@ -8,6 +8,7 @@ import (
 
 	_ "embed"
 
+	"github.com/okunix/winstonwolf"
 	"github.com/okunix/winstonwolf/agent"
 	"github.com/okunix/winstonwolf/env"
 	"github.com/okunix/winstonwolf/logger"
@@ -18,9 +19,6 @@ import (
 // # Draft AI-Agent Project
 //
 // Just for learning purposes
-
-//go:embed SYSTEM.md
-var systemPrompt string
 
 func main() {
 	ctx, cancel := signal.NotifyContext(
@@ -59,7 +57,7 @@ func run(ctx context.Context) int {
 	winston, err := agent.New(
 		agent.WithBaseURL(baseURL),
 		agent.WithAPIKey(apiKey),
-		agent.WithSystemPrompt(systemPrompt),
+		agent.WithSystemPrompt(winstonwolf.SystemPrompt()),
 		agent.WithTools(tools),
 		agent.WithLogger(logger),
 	)
