@@ -98,7 +98,7 @@ func repl(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
 		fmt.Printf("\x1b[1;32mWinston \x1b[37m>\x1b[0m %s\n", s)
 	}
 
-	// Agent loop
+	// REPL loop
 	for {
 		select {
 		case <-ctx.Done():
