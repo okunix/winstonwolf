@@ -158,7 +158,7 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 		}
 		a.addMessage(response.ToParam())
 
-		if completion.Choices[0].FinishReason == "stop" {
+		if completion.Choices[0].FinishReason != "tool_calls" {
 			return nil
 		}
 
