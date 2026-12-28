@@ -1,11 +1,7 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"errors"
-	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -76,48 +72,4 @@ func run(ctx context.Context) int {
 		return 1
 	}
 	return 0
-}
-
-var ErrQuit = errors.New("user quit")
-
-func repl(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
-	// Defining stdin scanner
-	scanner := bufio.NewScanner(os.Stdin)
-	getUserInput := func() (string, error) {
-		fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
-		if !scanner.Scan() {
-			if err := scanner.Err(); err != nil {
-				return "", err
-			}
-			return "", ErrQuit
-		}
-		return scanner.Text(), nil
-	}
-
-	printOutput := func(s string) {
-		fmt.Printf("\x1b[1;32mWinston \x1b[37m>\x1b[0m %s\n", s)
-	}
-
-	// REPL loop
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
-		prompt, err := getUserInput()
-		if err != nil {
-			if errors.Is(err, ErrQuit) {
-				return nil
-			}
-			logger.Error("error while reading user input", "error", err)
-			continue
-		}
-
-		if err := agent.Generate(ctx, prompt, printOutput); err != nil {
-			logger.Error("error while generating output", "error", err)
-			continue
-		}
-	}
 }
