@@ -19,9 +19,13 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
-func New() *slog.Logger {
+func New(debug bool) *slog.Logger {
+	level := slog.LevelError
+	if debug {
+		level = slog.LevelDebug
+	}
 	return slog.New(tint.NewTextHandler(os.Stderr, &tint.Options{
-		Level:       slog.LevelDebug,
+		Level:       level,
 		AddSource:   true,
 		ReplaceAttr: replaceAttr,
 		NoColor:     !isatty.IsTerminal(os.Stdout.Fd()),

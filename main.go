@@ -49,7 +49,7 @@ func main() {
 }
 
 func run(ctx context.Context) int {
-	logger := logger.New()
+	logger := logger.New(env.GetBool("DEBUG", false))
 
 	baseURL := env.GetString("OPENAI_BASE_URL", "http://localhost:11434/v1")
 	apiKey := env.GetString("OPENAI_API_KEY", "")
