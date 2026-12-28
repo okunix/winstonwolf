@@ -1,4 +1,4 @@
-package main
+package winstonwolf
 
 import (
 	"bufio"
@@ -13,7 +13,7 @@ import (
 
 var ErrQuit = errors.New("user quit")
 
-func repl(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
+func REPL(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
 	// Defining stdin scanner
 	scanner := bufio.NewScanner(os.Stdin)
 	getUserInput := func() (string, error) {

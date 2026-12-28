@@ -6,8 +6,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	_ "embed"
-
 	"github.com/okunix/winstonwolf"
 	"github.com/okunix/winstonwolf/agent"
 	"github.com/okunix/winstonwolf/env"
@@ -66,7 +64,7 @@ func run(ctx context.Context) int {
 		return 1
 	}
 
-	if err := repl(ctx, winston, logger); err != nil {
+	if err := winstonwolf.REPL(ctx, winston, logger); err != nil {
 		return 1
 	}
 	return 0
