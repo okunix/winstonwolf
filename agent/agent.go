@@ -1,0 +1,194 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"iter"
+	"log/slog"
+
+	"github.com/okunix/winstonwolf/tool"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/shared"
+)
+
+type Agent struct {
+	messages []openai.ChatCompletionMessageParamUnion
+	tools    map[string]tool.Tool
+
+	openaiOptions []option.RequestOption
+	client        openai.Client
+
+	model     string
+	maxCycles int
+
+	logger *slog.Logger
+}
+
+func New(opts ...agentOption) (*Agent, error) {
+	a := Agent{
+		openaiOptions: make([]option.RequestOption, 0),
+		messages:      make([]openai.ChatCompletionMessageParamUnion, 0),
+		tools:         make(map[string]tool.Tool, 0),
+
+		model:     "gemma4:e2b",
+		logger:    slog.Default(),
+		maxCycles: 10,
+	}
+
+	for _, opt := range opts {
+		if err := opt(&a); err != nil {
+			return nil, err
+		}
+	}
+
+	a.client = openai.NewClient(a.openaiOptions...)
+
+	return &a, nil
+}
+
+type agentOption func(*Agent) error
+
+func WithSystemPrompt(prompt string) func(*Agent) error {
+	return func(a *Agent) error {
+		a.messages = append(a.messages, openai.SystemMessage(prompt))
+		return nil
+	}
+}
+
+func WithBaseURL(baseURL string) func(*Agent) error {
+	return func(a *Agent) error {
+		a.openaiOptions = append(a.openaiOptions, option.WithBaseURL(baseURL))
+		return nil
+	}
+}
+
+func WithAPIKey(apiKey string) func(*Agent) error {
+	return func(a *Agent) error {
+		a.openaiOptions = append(a.openaiOptions, option.WithAPIKey(apiKey))
+		return nil
+	}
+}
+
+func WithTools(tools []tool.Tool) func(*Agent) error {
+	return func(a *Agent) error {
+		for _, v := range tools {
+			a.tools[v.Name()] = v
+		}
+		return nil
+	}
+}
+
+func WithModel(model string) func(*Agent) error {
+	return func(a *Agent) error {
+		a.model = model
+		return nil
+	}
+}
+
+func WithMaxCycles(maxCycles int) func(*Agent) error {
+	return func(a *Agent) error {
+		if maxCycles < 1 {
+			return errors.New("Tool calling cycles can't be less than 1")
+		}
+		a.maxCycles = maxCycles
+		return nil
+	}
+}
+
+func WithLogger(logger *slog.Logger) func(*Agent) error {
+	return func(a *Agent) error {
+		a.logger = logger
+		return nil
+	}
+}
+
+func (a *Agent) getOpenAITools() []openai.ChatCompletionToolUnionParam {
+	tools := make([]openai.ChatCompletionToolUnionParam, 0, len(a.tools))
+	for k, v := range a.tools {
+		tools = append(tools, openai.ChatCompletionToolUnionParam{
+			OfFunction: &openai.ChatCompletionFunctionToolParam{
+				Function: shared.FunctionDefinitionParam{
+					Name:        k,
+					Description: openai.String(v.Description()),
+					Strict:      openai.Bool(true),
+					Parameters:  v.Schema(),
+				},
+			},
+		})
+	}
+	return tools
+}
+
+func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
+	return openai.ChatCompletionNewParams{
+		Messages: a.messages,
+		Model:    a.model,
+		Tools:    a.getOpenAITools(),
+	}
+}
+
+func (a *Agent) addMessage(message openai.ChatCompletionMessageParamUnion) {
+	a.messages = append(a.messages, message)
+}
+
+func (a *Agent) Generate(ctx context.Context, prompt string, callback func(string)) error {
+	a.addMessage(openai.UserMessage(prompt))
+
+	for i := 0; i < a.maxCycles; i++ {
+		a.logger.Debug("agent loop", "cycle", i)
+
+		completion, err := a.client.Chat.Completions.New(ctx, a.chatCompletionNewParams())
+		if err != nil {
+			a.logger.ErrorContext(ctx, "failed to perform inference", "error", err)
+			return err
+		}
+		a.logger.DebugContext(ctx, "Prompt tokens used",
+			"amount", completion.Usage.PromptTokens,
+		)
+		if err != nil {
+			return err
+		}
+
+		response := completion.Choices[0].Message
+		content := response.Content
+		if content != "" {
+			callback(content)
+		}
+		a.addMessage(response.ToParam())
+
+		if completion.Choices[0].FinishReason == "stop" {
+			return nil
+		}
+
+		// if len(response.ToolCalls) == 0 {
+		// 	return nil
+		// }
+
+		for _, v := range response.ToolCalls {
+			toolName := v.Function.Name
+			toolArgs := v.Function.Arguments
+			a.logger.DebugContext(ctx, "calling tool",
+				"id", v.ID,
+				"name", toolName,
+				"args", toolArgs,
+			)
+			if tool, ok := a.tools[toolName]; ok {
+				toolResult, err := tool.Call(ctx, toolArgs)
+				if err != nil {
+					toolResult = fmt.Errorf("error while calling tool: %w", err).Error()
+				}
+				a.addMessage(openai.ToolMessage(toolResult, v.ID))
+			}
+		}
+	}
+	return nil
+}
+
+func (a *Agent) GenerateStream(
+	ctx context.Context,
+	prompt string,
+) (iter.Seq2[string, error], error) {
+	return nil, nil
+}

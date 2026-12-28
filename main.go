@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,40 +12,21 @@ import (
 
 	_ "embed"
 
+	"github.com/okunix/winstonwolf/agent"
 	"github.com/okunix/winstonwolf/env"
 	"github.com/okunix/winstonwolf/logger"
 	"github.com/okunix/winstonwolf/service"
 	"github.com/okunix/winstonwolf/tool"
-	"github.com/openai/openai-go/v4"
-	"github.com/openai/openai-go/v4/option"
-	"github.com/openai/openai-go/v4/shared"
 )
 
-// Draft
+// # Draft AI-Agent Project
+//
+// Just for learning purposes
 
 //go:embed SYSTEM.md
 var systemPrompt string
 
 func main() {
-	logger := logger.New()
-
-	opts := make([]option.RequestOption, 0)
-	if value := env.GetString("OPENAI_BASE_URL", ""); value != "" {
-		opts = append(opts, option.WithBaseURL(value))
-	}
-	if value := env.GetString("OPENAI_API_KEY", ""); value != "" {
-		opts = append(opts, option.WithAPIKey(value))
-	}
-	client := openai.NewClient(opts...)
-
-	fsService := service.NewFileSystemService()
-	listFilesTool := tool.NewListFilesTool(fsService)
-	readFileTool := tool.NewReadFileTool(fsService)
-	tools := map[string]tool.Tool{
-		listFilesTool.Name(): listFilesTool,
-		readFileTool.Name():  readFileTool,
-	}
-
 	ctx, cancel := signal.NotifyContext(
 		context.Background(),
 		syscall.SIGINT,
@@ -52,43 +34,71 @@ func main() {
 		syscall.SIGTERM,
 	)
 	defer cancel()
-	go repl(ctx, cancel, client, tools, logger)
-	<-ctx.Done()
+
+	exitCodeCh := make(chan int)
+	go func(ctx context.Context) {
+		exitCodeCh <- run(ctx)
+	}(ctx)
+
+	exitCode := 0
+	select {
+	case exitCode = <-exitCodeCh:
+	case <-ctx.Done():
+	}
+	os.Exit(exitCode)
 }
 
-func repl(
-	ctx context.Context,
-	cancel context.CancelFunc,
-	client openai.Client,
-	tools map[string]tool.Tool,
-	logger *slog.Logger,
-) error {
-	// Registering tools
-	var openaiTools []openai.ChatCompletionToolUnionParam
-	for k, v := range tools {
-		openaiTools = append(openaiTools, openai.ChatCompletionToolUnionParam{
-			OfFunction: &openai.ChatCompletionFunctionToolParam{
-				Function: shared.FunctionDefinitionParam{
-					Name:        k,
-					Description: openai.String(v.Description()),
-					Strict:      openai.Bool(true),
-					Parameters:  v.Schema(),
-				},
-			},
-		})
+func run(ctx context.Context) int {
+	logger := logger.New()
+
+	baseURL := env.GetString("OPENAI_BASE_URL", "http://localhost:11434/v1")
+	apiKey := env.GetString("OPENAI_API_KEY", "")
+
+	// Initializing tools
+	fsService := service.NewFileSystemService()
+	tools := []tool.Tool{
+		tool.NewListFilesTool(fsService),
+		tool.NewReadFileTool(fsService),
+	}
+	winston, err := agent.New(
+		agent.WithBaseURL(baseURL),
+		agent.WithAPIKey(apiKey),
+		agent.WithSystemPrompt(systemPrompt),
+		agent.WithTools(tools),
+		agent.WithLogger(logger),
+	)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to initialize an agent", "error", err)
+		return 1
 	}
 
+	if err := repl(ctx, winston, logger); err != nil {
+		return 1
+	}
+	return 0
+}
+
+var ErrQuit = errors.New("user quit")
+
+func repl(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
 	// Defining stdin scanner
 	scanner := bufio.NewScanner(os.Stdin)
 	getUserInput := func() (string, error) {
+		fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
 		if !scanner.Scan() {
-			cancel()
-			return "", scanner.Err()
+			if err := scanner.Err(); err != nil {
+				return "", err
+			}
+			return "", ErrQuit
 		}
 		return scanner.Text(), nil
 	}
 
-	history := []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(systemPrompt)}
+	printOutput := func(s string) {
+		fmt.Printf("\x1b[1;32mWinston \x1b[37m>\x1b[0m %s\n", s)
+	}
+
+	// Agent loop
 	for {
 		select {
 		case <-ctx.Done():
@@ -96,54 +106,18 @@ func repl(
 		default:
 		}
 
-		if *(history[len(history)-1].GetRole()) == "assistant" ||
-			*(history[len(history)-1].GetRole()) == "system" {
-			fmt.Printf("\x1b[1;33mYou \x1b[37m>\x1b[0m ")
-			line, err := getUserInput()
-			if err != nil {
-				logger.Error("error reading user input", "error", err)
-				continue
-			}
-			history = append(history, openai.UserMessage(line))
-		}
-
-		completion, err := client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
-			Messages: history,
-			Model:    env.GetString("LLM_MODEL", "gemma4:e2b"),
-			Tools:    openaiTools,
-		})
+		prompt, err := getUserInput()
 		if err != nil {
-			logger.Error("failed to chat with model", "error", err)
-			continue
-		}
-		logger.DebugContext(ctx, "Prompt token used",
-			"amount", completion.Usage.PromptTokens,
-		)
-
-		msg := completion.Choices[0].Message
-		history = append(history, msg.ToParam())
-
-		if len(msg.ToolCalls) == 0 {
-			fmt.Println(msg.Content)
-			continue
-		}
-
-		for _, call := range msg.ToolCalls {
-			var finalResult string = "Unknown tool"
-			if tool, ok := tools[call.Function.Name]; ok {
-				result, err := tool.Call(ctx, call.Function.Arguments)
-				if err != nil {
-					finalResult = err.Error()
-				} else {
-					finalResult = result
-				}
+			if errors.Is(err, ErrQuit) {
+				return nil
 			}
-			logger.DebugContext(ctx, "tool execution result",
-				"tool", call.Function.Name,
-				"call_id", call.ID,
-				"result", finalResult,
-			)
-			history = append(history, openai.ToolMessage(finalResult, call.ID))
+			logger.Error("error while reading user input", "error", err)
+			continue
+		}
+
+		if err := agent.Generate(ctx, prompt, printOutput); err != nil {
+			logger.Error("error while generating output", "error", err)
+			continue
 		}
 	}
 }
