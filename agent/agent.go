@@ -121,12 +121,16 @@ func (a *Agent) getOpenAITools() []openai.ChatCompletionToolUnionParam {
 }
 
 func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
-	return openai.ChatCompletionNewParams{
+	params := openai.ChatCompletionNewParams{
 		Messages:          a.messages,
 		Model:             a.model,
 		Tools:             a.getOpenAITools(),
 		ParallelToolCalls: openai.Bool(false),
 	}
+	// Printing context for debug purposes
+	// j, _ := json.MarshalIndent(params, "", "  ")
+	// fmt.Println(string(j))
+	return params
 }
 
 func (a *Agent) addMessage(message openai.ChatCompletionMessageParamUnion) {
@@ -139,21 +143,22 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 	for i := 0; i < a.maxCycles; i++ {
 		a.logger.Debug("agent loop", "cycle", i)
 
+		// Inference
 		completion, err := a.client.Chat.Completions.New(ctx, a.chatCompletionNewParams())
 		if err != nil {
 			a.logger.ErrorContext(ctx, "failed to perform inference", "error", err)
 			return err
 		}
-		a.logger.DebugContext(ctx, "Prompt tokens used",
-			"amount", completion.Usage.PromptTokens,
-		)
+		// a.logger.DebugContext(ctx, "Prompt tokens used",
+		// 	"amount", completion.Usage.PromptTokens,
+		// )
 		if err != nil {
 			return err
 		}
 
 		response := completion.Choices[0].Message
 		content := response.Content
-		if content != "" {
+		if content != "" && callback != nil {
 			callback(content)
 		}
 		a.addMessage(response.ToParam())
@@ -161,10 +166,6 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 		if completion.Choices[0].FinishReason != "tool_calls" {
 			return nil
 		}
-
-		// if len(response.ToolCalls) == 0 {
-		// 	return nil
-		// }
 
 		for _, v := range response.ToolCalls {
 			toolName := v.Function.Name
@@ -204,7 +205,7 @@ func (a *Agent) GenerateStream(
 			if !acc.AddChunk(chunk) {
 				return errors.New("failed to accumulate chunk")
 			}
-			if len(chunk.Choices) > 0 {
+			if len(chunk.Choices) > 0 && callback != nil {
 				callback(chunk.Choices[0].Delta.Content)
 			}
 			if requestedTool, ok := acc.JustFinishedToolCall(); ok {
@@ -224,7 +225,7 @@ func (a *Agent) GenerateStream(
 
 		response := acc.Choices[0].Message
 		content := response.Content
-		if content != "" {
+		if content != "" && callback != nil {
 			callback(content)
 		}
 		a.addMessage(response.ToParam())
