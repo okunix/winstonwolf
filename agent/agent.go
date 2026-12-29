@@ -126,6 +126,7 @@ func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
 		Model:             a.model,
 		Tools:             a.getOpenAITools(),
 		ParallelToolCalls: openai.Bool(false),
+		// ReasoningEffort:   "none",
 	}
 	// Printing context for debug purposes
 	// j, _ := json.MarshalIndent(params, "", "  ")
@@ -146,7 +147,16 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 		// Inference
 		completion, err := a.client.Chat.Completions.New(ctx, a.chatCompletionNewParams())
 		if err != nil {
-			a.logger.ErrorContext(ctx, "failed to perform inference", "error", err)
+			var apiError *openai.Error
+			if errors.As(err, &apiError) {
+				a.logger.ErrorContext(ctx, "openai api error",
+					"error", err,
+					"status_code", apiError.StatusCode,
+					"message", apiError.Message,
+				)
+			} else {
+				a.logger.ErrorContext(ctx, "failed to perform inference", "error", err)
+			}
 			return err
 		}
 		// a.logger.DebugContext(ctx, "Prompt tokens used",
