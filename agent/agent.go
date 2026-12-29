@@ -135,7 +135,7 @@ func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
 		Model:             a.model,
 		Tools:             a.getOpenAITools(),
 		ParallelToolCalls: openai.Bool(false),
-		ReasoningEffort:   a.effort,
+		ReasoningEffort:   shared.ReasoningEffort(a.effort),
 	}
 	// Printing context for debug purposes
 	// j, _ := json.MarshalIndent(params, "", "  ")
