@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"log/slog"
 
 	"github.com/okunix/winstonwolf/tool"
@@ -123,9 +122,10 @@ func (a *Agent) getOpenAITools() []openai.ChatCompletionToolUnionParam {
 
 func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
 	return openai.ChatCompletionNewParams{
-		Messages: a.messages,
-		Model:    a.model,
-		Tools:    a.getOpenAITools(),
+		Messages:          a.messages,
+		Model:             a.model,
+		Tools:             a.getOpenAITools(),
+		ParallelToolCalls: openai.Bool(false),
 	}
 }
 
@@ -189,6 +189,49 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 func (a *Agent) GenerateStream(
 	ctx context.Context,
 	prompt string,
-) (iter.Seq2[string, error], error) {
-	return nil, nil
+	callback func(string),
+) error {
+	a.addMessage(openai.UserMessage(prompt))
+
+	for i := 0; i < a.maxCycles; i++ {
+		a.logger.Debug("agent loop", "cycle", i)
+
+		acc := openai.ChatCompletionAccumulator{}
+		stream := a.client.Chat.Completions.NewStreaming(ctx, a.chatCompletionNewParams())
+
+		for stream.Next() {
+			chunk := stream.Current()
+			if !acc.AddChunk(chunk) {
+				return errors.New("failed to accumulate chunk")
+			}
+			if len(chunk.Choices) > 0 {
+				callback(chunk.Choices[0].Delta.Content)
+			}
+			if requestedTool, ok := acc.JustFinishedToolCall(); ok {
+				if tool, ok := a.tools[requestedTool.Name]; ok {
+					toolResult, err := tool.Call(ctx, requestedTool.Arguments)
+					if err != nil {
+						toolResult = fmt.Errorf("error while calling tool: %w", err).Error()
+					}
+					a.addMessage(openai.ToolMessage(toolResult, requestedTool.ID))
+				}
+			}
+		}
+		stream.Close()
+		if err := stream.Err(); err != nil {
+			return err
+		}
+
+		response := acc.Choices[0].Message
+		content := response.Content
+		if content != "" {
+			callback(content)
+		}
+		a.addMessage(response.ToParam())
+
+		if acc.Choices[0].FinishReason != "tool_calls" {
+			return nil
+		}
+	}
+	return nil
 }
