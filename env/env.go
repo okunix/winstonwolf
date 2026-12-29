@@ -30,3 +30,14 @@ func GetBool(key string, defaultValue bool) bool {
 	}
 	return defaultValue
 }
+
+func GetInt(key string, defaultValue int) int {
+	if value, exists := os.LookupEnv(key); exists {
+		intValue, err := strconv.Atoi(value)
+		if err != nil {
+			return defaultValue
+		}
+		return intValue
+	}
+	return defaultValue
+}

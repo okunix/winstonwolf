@@ -45,7 +45,8 @@ func run(ctx context.Context) int {
 
 	baseURL := env.GetString("OPENAI_BASE_URL", "http://localhost:11434/v1")
 	apiKey := env.GetString("OPENAI_API_KEY", "")
-	llm := env.GetString("OPENAI_LLM", "gemma4:e2b")
+	llm := env.GetString("AGENT_LLM", "gemma4:e2b")
+	cycles := env.GetInt("AGENT_MAX_CYCLES", 20)
 
 	// Initializing tools
 	fsService := service.NewFileSystemService()
@@ -60,6 +61,7 @@ func run(ctx context.Context) int {
 		agent.WithTools(tools),
 		agent.WithLogger(logger),
 		agent.WithModel(llm),
+		agent.WithMaxCycles(cycles),
 	)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to initialize an agent", "error", err)
