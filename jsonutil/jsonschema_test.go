@@ -1,4 +1,4 @@
-package tagutil
+package jsonutil
 
 import (
 	"encoding/json"
@@ -9,8 +9,8 @@ type testStruct struct {
 	Path string `json:"path" jsonschema:"description=Directory path,example=/,example=./,example=/home/user"`
 }
 
-func TestToParameters(t *testing.T) {
-	def := ToParameters(&testStruct{})
+func TestGetParameterSchema(t *testing.T) {
+	def := GetParameterSchema(&testStruct{})
 	res, _ := json.MarshalIndent(def, "", "  ")
 	t.Logf("%+v", string(res))
 }

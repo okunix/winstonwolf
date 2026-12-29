@@ -1,4 +1,4 @@
-package tagutil
+package jsonutil
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
-func ToParameters(t any) map[string]any {
+func GetParameterSchema(t any) map[string]any {
 	reflector := jsonschema.Reflector{DoNotReference: true}
 	schema := reflector.Reflect(t)
 	rawjson, _ := json.Marshal(schema)
