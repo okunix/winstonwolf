@@ -21,6 +21,7 @@ type Agent struct {
 
 	model     string
 	maxCycles int
+	effort    string
 
 	logger *slog.Logger
 }
@@ -33,6 +34,7 @@ func New(opts ...agentOption) (*Agent, error) {
 
 		model:     "gemma4:e2b",
 		logger:    slog.Default(),
+		effort:    "low",
 		maxCycles: 10,
 	}
 
@@ -86,6 +88,13 @@ func WithModel(model string) func(*Agent) error {
 	}
 }
 
+func WithEffort(effort string) func(*Agent) error {
+	return func(a *Agent) error {
+		a.effort = effort
+		return nil
+	}
+}
+
 func WithMaxCycles(maxCycles int) func(*Agent) error {
 	return func(a *Agent) error {
 		if maxCycles < 1 {
@@ -126,7 +135,7 @@ func (a *Agent) chatCompletionNewParams() openai.ChatCompletionNewParams {
 		Model:             a.model,
 		Tools:             a.getOpenAITools(),
 		ParallelToolCalls: openai.Bool(false),
-		// ReasoningEffort:   "none",
+		ReasoningEffort:   a.effort,
 	}
 	// Printing context for debug purposes
 	// j, _ := json.MarshalIndent(params, "", "  ")

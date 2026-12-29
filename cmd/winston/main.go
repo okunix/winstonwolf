@@ -46,6 +46,7 @@ func run(ctx context.Context) int {
 	baseURL := env.GetString("OPENAI_BASE_URL", "http://localhost:11434/v1")
 	apiKey := env.GetString("OPENAI_API_KEY", "")
 	llm := env.GetString("AGENT_LLM", "gemma4:e2b")
+	effort := env.GetString("AGENT_EFFORT", "low")
 	cycles := env.GetInt("AGENT_MAX_CYCLES", 20)
 
 	// Initializing tools
@@ -62,6 +63,7 @@ func run(ctx context.Context) int {
 		agent.WithLogger(logger),
 		agent.WithModel(llm),
 		agent.WithMaxCycles(cycles),
+		agent.WithEffort(effort),
 	)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to initialize an agent", "error", err)
