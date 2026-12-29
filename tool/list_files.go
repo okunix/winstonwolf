@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/okunix/winstonwolf/jsonutil"
 	"github.com/okunix/winstonwolf/service"
 )
 
@@ -25,21 +26,11 @@ func (t *ListFilesTool) Description() string {
 }
 
 func (t *ListFilesTool) Schema() map[string]any {
-	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"path": map[string]any{
-				"type":        "string",
-				"description": "Directory path, e.g. ./, /, /home/user",
-			},
-		},
-		"required":             []string{"path"},
-		"additionalProperties": false,
-	}
+	return jsonutil.GetParameterSchema(&ListFilesToolCall{})
 }
 
 type ListFilesToolCall struct {
-	Path string `json:"path"`
+	Path string `json:"path" jsonschema:"description=Directory path,example=/,example=./,example=/home/user"`
 }
 
 func (t *ListFilesTool) Call(ctx context.Context, args string) (string, error) {

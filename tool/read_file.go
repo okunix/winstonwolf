@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/okunix/winstonwolf/jsonutil"
 	"github.com/okunix/winstonwolf/service"
 )
 
@@ -13,7 +14,7 @@ type ReadFileTool struct {
 }
 
 func NewReadFileTool(fsService *service.FileSystemService) Tool {
-	return &ReadFileTool{}
+	return &ReadFileTool{fsService: fsService}
 }
 
 func (r *ReadFileTool) Name() string {
@@ -25,21 +26,11 @@ func (r *ReadFileTool) Description() string {
 }
 
 func (r *ReadFileTool) Schema() map[string]any {
-	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"path": map[string]any{
-				"type":        "string",
-				"description": "File path, e.g. ./example.txt",
-			},
-		},
-		"required":             []string{"path"},
-		"additionalProperties": false,
-	}
+	return jsonutil.GetParameterSchema(&ReadFileToolCall{})
 }
 
 type ReadFileToolCall struct {
-	Path string `json:"path"`
+	Path string `json:"path" jsonschema:"description=File path,example=./example.txt"`
 }
 
 func (t *ReadFileTool) Call(ctx context.Context, args string) (string, error) {
