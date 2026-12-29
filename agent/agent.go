@@ -51,28 +51,28 @@ func New(opts ...agentOption) (*Agent, error) {
 
 type agentOption func(*Agent) error
 
-func WithSystemPrompt(prompt string) func(*Agent) error {
+func WithSystemPrompt(prompt string) agentOption {
 	return func(a *Agent) error {
 		a.messages = append(a.messages, openai.SystemMessage(prompt))
 		return nil
 	}
 }
 
-func WithBaseURL(baseURL string) func(*Agent) error {
+func WithBaseURL(baseURL string) agentOption {
 	return func(a *Agent) error {
 		a.openaiOptions = append(a.openaiOptions, option.WithBaseURL(baseURL))
 		return nil
 	}
 }
 
-func WithAPIKey(apiKey string) func(*Agent) error {
+func WithAPIKey(apiKey string) agentOption {
 	return func(a *Agent) error {
 		a.openaiOptions = append(a.openaiOptions, option.WithAPIKey(apiKey))
 		return nil
 	}
 }
 
-func WithTools(tools []tool.Tool) func(*Agent) error {
+func WithTools(tools []tool.Tool) agentOption {
 	return func(a *Agent) error {
 		for _, v := range tools {
 			a.tools[v.Name()] = v
@@ -81,21 +81,21 @@ func WithTools(tools []tool.Tool) func(*Agent) error {
 	}
 }
 
-func WithModel(model string) func(*Agent) error {
+func WithModel(model string) agentOption {
 	return func(a *Agent) error {
 		a.model = model
 		return nil
 	}
 }
 
-func WithEffort(effort string) func(*Agent) error {
+func WithEffort(effort string) agentOption {
 	return func(a *Agent) error {
 		a.effort = effort
 		return nil
 	}
 }
 
-func WithMaxCycles(maxCycles int) func(*Agent) error {
+func WithMaxCycles(maxCycles int) agentOption {
 	return func(a *Agent) error {
 		if maxCycles < 1 {
 			return errors.New("Tool calling cycles can't be less than 1")
@@ -105,7 +105,7 @@ func WithMaxCycles(maxCycles int) func(*Agent) error {
 	}
 }
 
-func WithLogger(logger *slog.Logger) func(*Agent) error {
+func WithLogger(logger *slog.Logger) agentOption {
 	return func(a *Agent) error {
 		a.logger = logger
 		return nil
