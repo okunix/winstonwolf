@@ -45,6 +45,7 @@ func run(ctx context.Context) int {
 
 	baseURL := env.GetString("OPENAI_BASE_URL", "http://localhost:11434/v1")
 	apiKey := env.GetString("OPENAI_API_KEY", "")
+	llm := env.GetString("OPENAI_LLM", "gemma4:e2b")
 
 	// Initializing tools
 	fsService := service.NewFileSystemService()
@@ -58,6 +59,7 @@ func run(ctx context.Context) int {
 		agent.WithSystemPrompt(winstonwolf.SystemPrompt()),
 		agent.WithTools(tools),
 		agent.WithLogger(logger),
+		agent.WithModel(llm),
 	)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to initialize an agent", "error", err)
