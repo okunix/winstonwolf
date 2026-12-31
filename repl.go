@@ -53,7 +53,7 @@ func REPL(ctx context.Context, agent *agent.Agent, logger *slog.Logger) error {
 		}
 
 		fmt.Printf("\x1b[1;32mWinston \x1b[37m>\x1b[0m ")
-		if err := agent.Generate(ctx, prompt, printOutputStream); err != nil {
+		if err := agent.GenerateStream(ctx, prompt, printOutputStream); err != nil {
 			logger.Error("error while generating output", "error", err)
 			continue
 		}
