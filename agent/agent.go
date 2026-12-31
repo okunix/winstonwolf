@@ -147,6 +147,17 @@ func (a *Agent) addMessage(message openai.ChatCompletionMessageParamUnion) {
 	a.messages = append(a.messages, message)
 }
 
+func (a *Agent) CallTool(ctx context.Context, name, args string) string {
+	if tool, ok := a.tools[name]; ok {
+		response, err := tool.Call(ctx, args)
+		if err != nil {
+			return err.Error()
+		}
+		return response
+	}
+	return fmt.Sprintf("Tool %s does not exist", name)
+}
+
 func (a *Agent) Generate(ctx context.Context, prompt string, callback func(string)) error {
 	a.addMessage(openai.UserMessage(prompt))
 
@@ -168,13 +179,8 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 			}
 			return err
 		}
-		// a.logger.DebugContext(ctx, "Prompt tokens used",
-		// 	"amount", completion.Usage.PromptTokens,
-		// )
-		if err != nil {
-			return err
-		}
 
+		// Adding response message
 		response := completion.Choices[0].Message
 		content := response.Content
 		if content != "" && callback != nil {
@@ -186,6 +192,7 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 			return nil
 		}
 
+		// Executing tools
 		for _, v := range response.ToolCalls {
 			toolName := v.Function.Name
 			toolArgs := v.Function.Arguments
@@ -194,13 +201,8 @@ func (a *Agent) Generate(ctx context.Context, prompt string, callback func(strin
 				"name", toolName,
 				"args", toolArgs,
 			)
-			if tool, ok := a.tools[toolName]; ok {
-				toolResult, err := tool.Call(ctx, toolArgs)
-				if err != nil {
-					toolResult = fmt.Errorf("error while calling tool: %w", err).Error()
-				}
-				a.addMessage(openai.ToolMessage(toolResult, v.ID))
-			}
+			toolResponse := a.CallTool(ctx, toolName, toolArgs)
+			a.addMessage(openai.ToolMessage(toolResponse, v.ID))
 		}
 	}
 	return nil
@@ -216,25 +218,19 @@ func (a *Agent) GenerateStream(
 	for i := 0; i < a.maxCycles; i++ {
 		a.logger.Debug("agent loop", "cycle", i)
 
-		acc := openai.ChatCompletionAccumulator{}
+		// Inference
 		stream := a.client.Chat.Completions.NewStreaming(ctx, a.chatCompletionNewParams())
 
+		// Handling streaming messages and accumulating response
+		acc := openai.ChatCompletionAccumulator{}
 		for stream.Next() {
-			chunk := stream.Current()
-			if !acc.AddChunk(chunk) {
+			event := stream.Current()
+			if !acc.AddChunk(event) {
 				return errors.New("failed to accumulate chunk")
 			}
-			if len(chunk.Choices) > 0 && callback != nil {
-				callback(chunk.Choices[0].Delta.Content)
-			}
-			if requestedTool, ok := acc.JustFinishedToolCall(); ok {
-				if tool, ok := a.tools[requestedTool.Name]; ok {
-					toolResult, err := tool.Call(ctx, requestedTool.Arguments)
-					if err != nil {
-						toolResult = fmt.Errorf("error while calling tool: %w", err).Error()
-					}
-					a.addMessage(openai.ToolMessage(toolResult, requestedTool.ID))
-				}
+			messageChunk := event.Choices[0].Delta.Content
+			if messageChunk != "" && callback != nil {
+				callback(messageChunk)
 			}
 		}
 		stream.Close()
@@ -242,15 +238,25 @@ func (a *Agent) GenerateStream(
 			return err
 		}
 
+		// Adding response message to history
 		response := acc.Choices[0].Message
-		content := response.Content
-		if content != "" && callback != nil {
-			callback(content)
-		}
 		a.addMessage(response.ToParam())
 
 		if acc.Choices[0].FinishReason != "tool_calls" {
 			return nil
+		}
+
+		// Calling tools
+		for _, v := range response.ToolCalls {
+			toolName := v.Function.Name
+			toolArgs := v.Function.Arguments
+			a.logger.DebugContext(ctx, "calling tool",
+				"id", v.ID,
+				"name", toolName,
+				"args", toolArgs,
+			)
+			toolResponse := a.CallTool(ctx, toolName, toolArgs)
+			a.addMessage(openai.ToolMessage(toolResponse, v.ID))
 		}
 	}
 	return nil
