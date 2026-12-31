@@ -228,6 +228,9 @@ func (a *Agent) GenerateStream(
 			if !acc.AddChunk(event) {
 				return errors.New("failed to accumulate chunk")
 			}
+			if len(event.Choices) == 0 {
+				continue
+			}
 			messageChunk := event.Choices[0].Delta.Content
 			if messageChunk != "" && callback != nil {
 				callback(messageChunk)
